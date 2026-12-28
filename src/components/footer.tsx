@@ -135,7 +135,7 @@ function Footer() {
       <div className="w-full text-center">
         <hr className="w-full bg-default-700 border-1" />
         <p className="text-default-800 text-xs p-3">
-          &copy; Copyright Awenix 2025. All rights reserved
+          &copy; Copyright Awenix {new Date().getFullYear()}. All rights reserved
         </p>
       </div>
     </footer>

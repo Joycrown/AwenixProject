@@ -61,6 +61,7 @@ export interface orderProps {
   custom_order_items: orderCustomItem[]
   order_items: orderProduct[],
   payment:PaymentOut
+  milling: { price_per_kg: number; total_kg: number; cost: number } | null
 }
 
 export interface userProps {
@@ -81,4 +82,17 @@ export interface ServiceOut {
   created_at: string;
   updated_at: string;
   removed: boolean;
+}
+
+export interface CartItem {
+  name: string;
+  quantity: number;
+  size: string;
+  isCustom: boolean;
+  price?: number; // Custom items are the customer's own goods, so only milling is charged
+}
+
+export interface CartState {
+  items: CartItem[];
+  milling: boolean;
 }

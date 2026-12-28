@@ -1,12 +1,13 @@
-import { Suspense, lazy } from "react";
+import { Suspense } from "react";
 import { AuthProvider } from "./utils/authProvider";
+import { CartProvider } from "./utils/cartProvider";
+import AppStatus from "./components/appStatus";
 import RouteIdentifier from "./layout/routeIdentifier";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 // Layouts
-const DefaultRoutes = lazy(() => import("./layout/defaultRoutes"));
-const ProtectedRoutes = lazy(() => import("./layout/protectedRoutes"));
-
+import DefaultRoutes from "./layout/defaultRoutes";
+import ProtectedRoutes from "./layout/protectedRoutes";
 
 // Routes
 import {
@@ -20,16 +21,19 @@ import {
   HomePage,
   Cart,
   PaymentStatus,
+  PaymentVerification,
   Dashboard,
   CustomOrder,
   Product,
 } from "./pages/protected";
+import { OpenMessage, Unsubscribe } from "./pages/message";
 import Preloader from "./components/preloader";
-import PaymentVerification from "./pages/protected/cart/paymentVerification";
 
 function App() {
   return (
     <AuthProvider>
+      <CartProvider>
+      <AppStatus />
       <BrowserRouter>
         <Suspense fallback={<Preloader />}>
           <Routes>
@@ -43,7 +47,10 @@ function App() {
                   path="/products/ingredients"
                   element={<IngredientsPage />}
                 />
+                <Route path="/unsubscribe" element={<Unsubscribe />} />
               </Route>
+
+              <Route path="/go" element={<OpenMessage />} />
 
               <Route element={<ProtectedRoutes />}>
                 <Route path="/account/home" element={<HomePage />} />
@@ -73,6 +80,7 @@ function App() {
           </Routes>
         </Suspense>
       </BrowserRouter>
+      </CartProvider>
     </AuthProvider>
   );
 }

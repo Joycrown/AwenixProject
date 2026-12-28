@@ -1,43 +1,37 @@
 // Product.tsx
-import axios from "axios";
 import { useEffect, useState } from "react";
 import ProductCard from "../../../components/productCard";
 import { useAuthContext } from "../../../utils/authContext";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import SearchForm from "../../../components/searchForm";
+import { fetchProducts } from "../../../utils/catalog";
+import { productProps } from "../../../utils/interface";
 import { chicks } from "../../../assets";
 
 function Product() {
   const { user } = useAuthContext();
-  const [products, setProducts] = useState([]);
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(false);
-  const location = useLocation();
-  const navigate = useNavigate();
+  const [products, setProducts] = useState<productProps[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [searchParams] = useSearchParams();
+  const query = searchParams.get("q")?.trim() ?? "";
+
+  // Searching filters the list already on the phone, so results show at once
+  const results = products.filter(({ name }) =>
+    name.toLowerCase().includes(query.toLowerCase())
+  );
 
   useEffect(() => {
-    const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
-    const params = new URLSearchParams(location.search).get("q");
-    
-    if (params) {
-      setQuery(params);
-    }
-    
     setLoading(true);
-    axios
-      .get(`${endpoint}/products?search=${params}`, {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${user.accessToken}`,
-        },
-      })
-      .then((res) => {
-        setProducts(res.data);
-      })
+    setFailed(false);
+    fetchProducts(user.accessToken)
+      .then(setProducts)
       .catch((err) => {
         console.error(err);
+        setFailed(true);
       })
       .finally(() => setLoading(false));
-  }, [user, location, navigate]);
+  }, [user]);
 
   useEffect(() => {
     window.scrollTo({ top: 400, behavior: "smooth" });
@@ -73,30 +67,34 @@ function Product() {
             {query ? `Results for "${query}"` : "Our Products"}
           </h2>
           {query && (
-            <button
-              onClick={() => navigate('/products')}
+            <Link
+              to="/account/products"
+              replace
               className="text-default-500 hover:text-default-700 font-medium"
             >
               Clear search
-            </button>
+            </Link>
           )}
         </div>
+        <SearchForm className="sm:hidden" />
 
         {loading ? (
           <div className="flex justify-center py-16">
             <div className="animate-spin rounded-full h-12 w-12 border-4 border-default-500 border-t-transparent" />
           </div>
-        ) : products.length >= 1 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {products.map((product, id) => (
-              <ProductCard key={id} product={product} />
+        ) : results.length >= 1 ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+            {results.map((product) => (
+              <ProductCard key={product.id} product={product} />
             ))}
           </div>
         ) : (
           <div className="text-center py-16 space-y-4">
             <div className="text-6xl">😕</div>
             <p className="text-xl text-default-500">
-              No products found{query && ` for "${query}"`}
+              {failed
+                ? "We couldn't load the products. Check your internet connection."
+                : `No products found${query && ` for "${query}"`}`}
             </p>
           </div>
         )}

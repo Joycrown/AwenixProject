@@ -1,19 +1,6 @@
 import { MdClose } from "react-icons/md";
-import { useNavigate } from "react-router-dom";
-import { useState } from "react";
-import axios from "axios";
 import { orderProps } from "../utils/interface"; // Ensure this interface includes order_items, custom_order_items, and payment
-import { useAuthContext } from "../utils/authContext";
-
-// Define a type for items to be passed on reorder
-interface ReorderItem {
-  name: string;
-  price: number;
-  quantity: number;
-  isCustom?: boolean;
-  size?: string;
-}
-
+import { useReorder } from "../utils/useReorder";
 
 interface OrderPopupProps {
   order: orderProps;
@@ -22,26 +9,13 @@ interface OrderPopupProps {
 }
 
 function OrderPopup({ order, closeFn}: OrderPopupProps) {
-  const navigate = useNavigate();
-  const { user } = useAuthContext();
-  const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
-  const [reordering, setReordering] = useState(false);
+  const { reorder, reordering } = useReorder();
   
   
 
   // Extract standard and custom order items from order
   const items = order.order_items;
   // const customOrderItems = order.custom_order_items;
-
-  // Calculate the total order price for standard items
-  const totalOrderPrice = items.reduce((sum, item) => sum + item.total_price, 0);
-
-  // Calculate miscellaneous fee (if any) from a sample item
-  const miscItem = items.find(item => item.miscellaneous != null);
-  const miscellaneousValue = miscItem ? miscItem.miscellaneous : 0;
-  const millingPriceFromLS = localStorage.getItem("millingPrice");
-  const miscellaneousPercentage = millingPriceFromLS !== null ? parseFloat(millingPriceFromLS) : 10;
-  const miscellaneousQuantity = miscellaneousPercentage > 0 ? miscellaneousValue / miscellaneousPercentage : 0;
 
   const getPaymentMethodLabel = (option: string): string => {
     switch (option) {
@@ -55,67 +29,6 @@ function OrderPopup({ order, closeFn}: OrderPopupProps) {
         return option; // Fallback, if needed.
     }
   };
-
-  const handleReorder = async () => {
-    setReordering(true);
-    try {
-      // Fetch current prices from the API
-      const [productsRes, servicesRes] = await Promise.all([
-        axios.get(`${endpoint}/products?search=`, {
-          headers: { Authorization: `Bearer ${user.accessToken}` },
-        }),
-        axios.get(`${endpoint}/services/`, {
-          headers: { Authorization: `Bearer ${user.accessToken}` },
-        }),
-      ]);
-
-      const currentProducts = productsRes.data;
-      const currentServices = servicesRes.data;
-
-      // Build order list using current prices, falling back to old price if product was removed
-      const orderList: ReorderItem[] = [
-        ...order.order_items.map(({ quantity, product_id, product }) => {
-          const fresh = currentProducts.find((p: { id: number; price: number }) => p.id === product_id);
-          return {
-            name: product.name,
-            price: fresh ? fresh.price : product.price,
-            quantity,
-          };
-        }),
-        ...order.custom_order_items.map(({ product_name, quantity, size }) => ({
-          name: product_name,
-          price: 0,
-          quantity,
-          isCustom: true,
-          size: size || "kg",
-        })),
-      ];
-
-      // Add milling service at its current price if it was part of the original order
-      if (miscellaneousValue > 0) {
-        const millingService = currentServices.find((s: { name: string; price: number }) =>
-          s.name.toLowerCase().includes("milling")
-        );
-        if (millingService) {
-          orderList.push({
-            name: millingService.name,
-            price: millingService.price,
-            quantity: miscellaneousValue / millingService.price,
-            isCustom: true,
-            size: "kg",
-          });
-        }
-      }
-
-      const queryString = `?product=${encodeURIComponent(JSON.stringify(orderList))}`;
-      navigate(`/account/cart${queryString}`);
-    } catch (error) {
-      console.error("Failed to fetch current prices for reorder:", error);
-    } finally {
-      setReordering(false);
-    }
-  };
-
 
   return (
     <div className="fixed inset-0 flex items-center justify-center z-50">
@@ -222,26 +135,20 @@ function OrderPopup({ order, closeFn}: OrderPopupProps) {
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <tbody>
-                <tr className="font-medium">
-                  <td className="px-4 py-2">Milling Service</td>
-                  <td className="px-4 py-2 text-center">₦ {miscellaneousPercentage}</td>
-                  <td className="px-4 py-2 text-center">{miscellaneousQuantity} KG</td>
-                  <td className="px-4 py-2 text-center"> ₦ {miscellaneousValue.toLocaleString("en-GB")}</td>
-                </tr>
-                {/* <tr className="font-bold bg-default-500 text-white">
-                  <td className="px-4 py-2" colSpan={3}>
-                    Milling Service (Total KG)
-                  </td>
-                  <td className="px-4 py-2 text-center">
-                    ₦ {miscellaneousValue.toLocaleString("en-GB")}
-                  </td>
-                </tr> */}
+                {order.milling && (
+                  <tr className="font-medium">
+                    <td className="px-4 py-2">Milling Service</td>
+                    <td className="px-4 py-2 text-center">₦ {order.milling.price_per_kg}</td>
+                    <td className="px-4 py-2 text-center">{order.milling.total_kg} KG</td>
+                    <td className="px-4 py-2 text-center"> ₦ {order.milling.cost.toLocaleString("en-GB")}</td>
+                  </tr>
+                )}
                 <tr className="font-bold">
                   <td className="px-4 py-2" colSpan={3}>
                     Grand Total
                   </td>
                   <td className="px-4 py-2 text-center">
-                    ₦ {(totalOrderPrice + miscellaneousValue).toLocaleString("en-GB")}
+                    ₦ {order.total_price.toLocaleString("en-GB")}
                   </td>
                 </tr>
               </tbody>
@@ -253,7 +160,7 @@ function OrderPopup({ order, closeFn}: OrderPopupProps) {
         {/* Re-order Button */}
         <div className="flex gap-3 mt-4">
           <div
-            onClick={reordering ? undefined : handleReorder}
+            onClick={reordering ? undefined : () => reorder(order)}
             className={`bg-default-500 text-white py-3 px-4 rounded text-xs ${reordering ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
           >
             {reordering ? "Loading..." : "Re-order same feed"}

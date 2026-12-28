@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { MdClose } from "react-icons/md";
-import { productProps } from "../utils/interface";
+import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
+import { useCart } from "../utils/cartContext";
+import { isSameItem } from "../utils/catalog";
+import { CartItem, productProps } from "../utils/interface";
 
 interface productPopProps extends Omit<productProps, "quantity" | "image"> {}
 
@@ -9,10 +12,10 @@ function ProductPopup(props: productPopProps) {
   const { price, name, description, closeFn, size } = props;
   const [quantity, setQuantity] = useState<number>(1);
   const navigate = useNavigate();
+  const { getCart, setCart } = useCart();
 
   const removeQuantity = () => {
-    if (quantity <= 0) return;
-    setQuantity((prev) => prev - 1);
+    setQuantity((prev) => Math.max(prev - 1, 0));
   };
 
   const addQuantity = () => {
@@ -30,13 +33,33 @@ function ProductPopup(props: productPopProps) {
     }
   };
 
-  const headToCart = () => {
-    if (quantity === 0) return;
-    const queryString = `?product=${encodeURIComponent(
-      JSON.stringify([{ price, name, description, quantity, size }])
-    )}`;
+  const addToCart = () => {
+    if (quantity <= 0) return false;
 
-    navigate(`/account/cart${queryString}`, { state: { isMilling: false } });
+    const item: CartItem = { name, price, size, quantity, isCustom: false };
+    const cart = getCart();
+    const exists = cart.items.some((other) => isSameItem(other, item));
+    setCart({
+      ...cart,
+      items: exists
+        ? cart.items.map((other) =>
+            isSameItem(other, item)
+              ? { ...item, quantity: other.quantity + quantity }
+              : other
+          )
+        : [...cart.items, item],
+    });
+    return true;
+  };
+
+  const addAndClose = () => {
+    if (!addToCart()) return;
+    toast.success("Added to your cart");
+    closeFn();
+  };
+
+  const headToCart = () => {
+    if (addToCart()) navigate("/account/cart");
   };
 
   return (
@@ -59,7 +82,7 @@ function ProductPopup(props: productPopProps) {
           +₦ {price}/{size}
         </p>
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <div className="flex">
             <div
               onClick={removeQuantity}
@@ -80,6 +103,12 @@ function ProductPopup(props: productPopProps) {
             >
               +
             </div>
+          </div>
+          <div
+            onClick={addAndClose}
+            className="border border-default-500 text-default-500 py-3 px-4 cursor-pointer rounded text-xs"
+          >
+            Add to cart
           </div>
           <div
             onClick={headToCart}

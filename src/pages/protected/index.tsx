@@ -6,6 +6,7 @@ const Product = lazy(() => import("./product"));
 const Cart = lazy(() => import("./cart/cart"));
 const PaymentCredentials = lazy(() => import("./cart/payment"));
 const PaymentStatus = lazy(() => import("./cart/paymentStatus"));
+const PaymentVerification = lazy(() => import("./cart/paymentVerification"));
 const CustomOrder = lazy(() => import("./product/customOrder"));
 
 export {
@@ -14,6 +15,7 @@ export {
   Product,
   PaymentCredentials,
   PaymentStatus,
+  PaymentVerification,
   Dashboard,
   CustomOrder,
 };

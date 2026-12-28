@@ -1,6 +1,7 @@
 // ProductCard.tsx
 import { useState } from "react";
 import ProductPopup from "./productPopup";
+import { smallPhoto } from "../utils/catalog";
 import { productProps } from "../utils/interface";
 
 interface productExtendProps extends Omit<productProps, "quantity"> {}
@@ -10,10 +11,15 @@ interface productCardProps {
 
 function ProductCard({ product }: productCardProps) {
   const [hidden, setHidden] = useState(false);
-  const [imageError, setImageError] = useState(false);
+  const original = /^https?:/.test(product.product_image) ? product.product_image : "";
+  const [photo, setPhoto] = useState(original && smallPhoto(original));
+
+  // Lets the installed app keep product photos for offline use
+  const isCloudinary = original.includes("res.cloudinary.com");
 
   const handleImageError = () => {
-    setImageError(true);
+    // Try the full-size photo before giving up
+    setPhoto((failed) => (failed === original ? "" : original));
   };
 
   return (
@@ -23,12 +29,13 @@ function ProductCard({ product }: productCardProps) {
         onClick={() => setHidden(true)}
       >
         <div className="aspect-square bg-gray-50 relative overflow-hidden">
-          {product.product_image && !imageError ? (
+          {photo ? (
             <img 
-              src={product.product_image}
+              loading="lazy"
+              crossOrigin={isCloudinary ? "anonymous" : undefined}
+              src={photo}
               alt={product.name}
               className="w-full h-full object-cover transition-opacity duration-300 group-hover:opacity-90"
-              loading="lazy"
               onError={handleImageError}
             />
           ) : (
@@ -52,11 +59,11 @@ function ProductCard({ product }: productCardProps) {
           )}
         </div>
         
-        <div className="p-4 space-y-2">
+        <div className="p-3 sm:p-4 space-y-2">
           <h4 className="font-medium text-lg capitalize truncate">
             {product.name}
           </h4>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
             <span className="text-default-600 text-sm">
               per {product.size}
             </span>

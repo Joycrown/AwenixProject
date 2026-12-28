@@ -1,4 +1,4 @@
-import { limestone, maize, mash, signSlide, soya, wheat } from "../assets";
+import { limestone, maize, mash, soya, wheat } from "../assets";
 
 export const ingredientsItems = [
 {
@@ -82,23 +82,3 @@ export const products = [
   },
 ]
 
-export const blogs = [
-  {
-    heading: "Straight scoop on poultry liter fertilizer",
-    body: "Poultry litter may present significant savings to producers if they manage it correctly. <ul><li>Soy bean Benefits</li><li>Handling Tip</li><li>Nutrient concentration value</li><li>Reliable & experienced staffs</li><ul>",
-    date: "March 15, 2024",
-    image: signSlide
-  },
-  {
-    heading: "Straight scoop on poultry liter fertilizer",
-    body: "Poultry litter may present significant savings to producers if they manage it correctly. <ul><li>Soy bean Benefits</li><li>Handling Tip</li><li>Nutrient concentration value</li><li>Reliable & experienced staffs</li><ul>",
-    date: "March 15, 2024",
-    image: signSlide
-  },
-  {
-    heading: "Straight scoop on poultry liter fertilizer",
-    body: "Poultry litter may present significant savings to producers if they manage it correctly. <ul><li>Soy bean Benefits</li><li>Handling Tip</li><li>Nutrient concentration value</li><li>Reliable & experienced staffs</li><ul>",
-    date: "March 15, 2024",
-    image: signSlide
-  }
-]

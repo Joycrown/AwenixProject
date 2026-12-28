@@ -5,6 +5,7 @@ import { toast } from "react-toastify";
 // import { googleIcon } from "../../../assets";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthContext } from "../../../utils/authContext";
+import { pageAfterLogin } from "../../../utils/marketing";
 import LoadingScreen from "../../../components/loadingScreen";
 import PasswordInput from "../../../components/passwordInput";
 
@@ -56,15 +57,16 @@ function Login() {
           isLogged: true,
         });
 
-        navigate("/account/home");
+        navigate(pageAfterLogin());
         setLoading(false);
       })
       .catch((err) => {
-        console.log(err.response);
-
-        if (err.response.status != 200) {
-          toast.error(err?.response?.data?.detail.replaceAll(/0-9./g, ""));
-        }
+        const detail = err?.response?.data?.detail;
+        toast.error(
+          typeof detail === "string"
+            ? detail.replace(/0-9./g, "")
+            : "Could not log in. Check your internet connection and try again."
+        );
 
         setLoading(false);
       });

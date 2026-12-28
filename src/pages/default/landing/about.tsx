@@ -96,6 +96,7 @@ function AboutSection() {
               </div>
               <div className="max-sm:hidden relative w-full flex items-end">
                 <img
+                  loading="lazy"
                   className="my-0"
                   src={
                     slide.title === "Grower/Broiler Mesh Feed"

@@ -1,26 +1,28 @@
-import axios from "axios";
 import { useEffect, useState } from "react";
 import SectionHead from "../../../components/sectionHead";
 import ProductCard from "../../../components/productCard";
 import { useAuthContext } from "../../../utils/authContext";
 import { Link } from "react-router-dom";
+import { fetchProducts, fetchServices } from "../../../utils/catalog";
+import { productProps } from "../../../utils/interface";
 
 function ProductSection() {
   const { user } = useAuthContext();
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState<productProps[]>([]);
+  const [status, setStatus] = useState("Loading products...");
 
   useEffect(() => {
-    const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
-
-    axios
-      .get(`${endpoint}/products?search=`, {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${user.accessToken}`,
-        },
+    fetchProducts(user.accessToken)
+      .then((products) => {
+        setProducts(products);
+        setStatus("No products available");
+        // Ready for the cart, so its total includes milling straight away
+        fetchServices(user.accessToken).catch(console.error);
       })
-      .then((res) => setProducts(res.data))
-      .catch((err) => console.error(err));
+      .catch((err) => {
+        console.error(err);
+        setStatus("We couldn't load the products. Check your internet connection.");
+      });
   }, [user]);
 
   return (
@@ -29,12 +31,12 @@ function ProductSection() {
       <h3 className="font-medium">Explore Our Products</h3>
       {products.length >= 1 ? (
         <div className="grid grid-cols-2 xs:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {products.slice(0, 8).map((product, id) => (
-            <ProductCard key={id} product={product} />
+          {products.slice(0, 8).map((product) => (
+            <ProductCard key={product.id} product={product} />
           ))}
         </div>
       ) : (
-        <p className="text-center">No products available</p>
+        <p className="text-center">{status}</p>
       )}
 
       <Link

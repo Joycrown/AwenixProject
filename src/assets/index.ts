@@ -1,30 +1,29 @@
 import logo from "./logo.png";
-import grains from "./grains.png";
-import chicks from "./chicks.png";
-import broilers from "./broilers.png";
+import grains from "./grains.webp";
+import chicks from "./chicks.webp";
+import broilers from "./broilers.webp";
 
 // Landing
-import mash from "./ingredients/mash.png"
-import maize from "./ingredients/maize seed.png";
-import soya from "./ingredients/soya beans.jpeg";
-import wheat from "./ingredients/wheat.png";
-import limestone from "./ingredients/limestone.png";
-import mill from "./landing/mill.png";
-import hero from "./landing/mill 1.png";
+import mash from "./ingredients/mash.webp"
+import maize from "./ingredients/maize seed.webp";
+import soya from "./ingredients/soya beans.webp";
+import wheat from "./ingredients/wheat.webp";
+import limestone from "./ingredients/limestone.webp";
+import mill from "./landing/mill.webp";
+import hero from "./landing/mill 1.webp";
 import groupfeed from "./landing/Group 1.svg";
 import groupmail from "./landing/Group 2.svg";
 
 // Sign 
-import eggsImage from "./eggs.png";
-import chicksSlide from "./chick slide.png";
-import signSlide from "./sign side.png";
+import eggsImage from "./eggs.webp";
+import chicksSlide from "./chick slide.webp";
+import signSlide from "./sign side.webp";
 import footerqrimg from "./footerqrimg.svg";
 // Contact
-import map from "./map.png";
+import map from "./map.webp";
 
 //Icons
 import googleIcon from "./icons/google.svg"
-import calendarIcon from "./icons/calendar.svg"
 //App Store buttons
 import appstore from '../assets/appStore.svg'
 import playstorebtn from './playstorebtn.svg'
@@ -41,7 +40,7 @@ export {
   map,
 
   //Icons
-  googleIcon, footerqrimg, calendarIcon,
+  googleIcon, footerqrimg,
   //App store buttons
   appstore, playstorebtn
 }

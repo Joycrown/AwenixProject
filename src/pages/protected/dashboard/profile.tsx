@@ -4,6 +4,7 @@ import { ChangeEvent, useEffect, useState } from "react";
 import { useAuthContext } from "../../../utils/authContext";
 import LoadingScreen from "../../../components/loadingScreen";
 import PasswordInput from "../../../components/passwordInput";
+import EmailChoice from "./emailChoice";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function Profile() {
@@ -237,6 +238,7 @@ function Profile() {
                 </button>
               </div>
             </form>
+            <EmailChoice />
           </>
         )}
       </div>

@@ -7,8 +7,8 @@ import { orderProps } from "../../../utils/interface";
 import { months } from "../../../utils/data";
 import ReceiptDownload from "../../../utils/receiptDownload";
 import { FaArrowRight, FaArrowLeft } from "react-icons/fa6";
-import LoadingScreen from "../../../components/loadingScreen";
 import OrderPopup from "../../../components/orderPopup";
+import { useReorder } from "../../../utils/useReorder";
 
 
 const PaginationControls = ({
@@ -45,9 +45,38 @@ const PaginationControls = ({
   );
 };
 
+const orderDate = ({ created_at }: orderProps) => {
+  const date = new Date(created_at);
+  return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
+};
+
+const orderTime = ({ created_at }: orderProps) =>
+  new Date(created_at).toLocaleTimeString("en-NG", {
+    hour: "numeric",
+    minute: "numeric",
+    hour12: true,
+  });
+
+const badgeColors: Record<string, string> = {
+  confirmed: "bg-green-700",
+  received: "bg-blue-700",
+};
+
+const statusBadge = ({ status }: orderProps) => (
+  <span
+    className={`rounded-md px-3 py-2 text-xs font-semibold uppercase text-white ${
+      badgeColors[status.toLowerCase()] ?? "bg-orange-700"
+    }`}
+  >
+    {status}
+  </span>
+);
+
 function Orders() {
   const { user } = useAuthContext();
+  const { reorder, reordering } = useReorder();
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState("Loading your orders...");
   const [orders, setOrders] = useState<orderProps[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -61,10 +90,10 @@ function Orders() {
   const itemsPerPage = 5;
   const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
 
-  const fetchOrders = (page: number) => {
+  useEffect(() => {
     setLoading(true);
     axios
-      .get(`${endpoint}/orders/me?page=${page}&size=${itemsPerPage}`, {
+      .get(`${endpoint}/orders/me?page=${currentPage}&size=${itemsPerPage}`, {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${user.accessToken}`,
@@ -73,21 +102,19 @@ function Orders() {
       .then((res) => {
         const responseData = res.data;
         setOrders(responseData.items);
+        setStatus("You have no orders yet.");
         setTotalPages(responseData.pages);
         setHasNext(responseData.has_next);
         setHasPrevious(responseData.has_previous);
       })
       .catch((err) => {
+        setStatus("We couldn't load your orders. Check your internet connection.");
         if (err?.response?.status === 400) {
           toast.error(err?.response?.data?.detail);
         }
       })
       .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    fetchOrders(currentPage);
-  }, [user, currentPage]);
+  }, [user, currentPage, endpoint]);
 
   const handlePageChange = (newPage: number) => {
     setCurrentPage(newPage);
@@ -120,89 +147,95 @@ function Orders() {
     }
   };
 
+  const actions = (order: orderProps) => (
+    <div
+      className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:justify-center cursor-default"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <ReceiptDownload receiptUrl={order.user_receipt_url} orderId={order.order_id} />
+      <button
+        onClick={() => reorder(order)}
+        disabled={reordering}
+        className="text-xs px-3 py-2.5 bg-default-500 text-white rounded whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        Re-order
+      </button>
+      <button
+        onClick={() => openCancelModal(order.order_id)}
+        disabled={order.status.toLowerCase() !== "ordered"}
+        className="text-xs px-3 py-2.5 bg-red-600 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        Cancel
+      </button>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col h-full w-full">
+    <div className="flex flex-col w-full min-w-0">
       {/* Header Section */}
       <div className="flex-none">
         <h4 className="text-default-400 text-xl mb-4">Orders</h4>
-        {loading && <LoadingScreen />}
       </div>
 
-      {/* Table Section - Wrapped in a container with vertical scrolling */}
-      <div className="flex-grow overflow-x-auto min-h-0">
-        <div className="w-full">
-          <div className="overflow-y-auto" style={{ maxHeight: '500px' }}>
-            <table className="border-separate border-spacing-y-2 text-sm w-full min-w-[900px]">
-              <thead className="bg-default-500 text-white rounded sticky top-0">
+      <div className={loading ? "opacity-50" : ""} aria-busy={loading}>
+        {orders.length === 0 && <p className="text-center py-8">{status}</p>}
+
+        {/* Phones and tablets */}
+        <ul className="space-y-3 lg:hidden">
+          {orders.map((order) => (
+            <li
+              key={order.order_id}
+              className="bg-slate-100 rounded-lg p-4 space-y-3 cursor-pointer"
+              onClick={() => setSelectedOrder(order)}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium">{order.order_id}</span>
+                {statusBadge(order)}
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span>
+                  {orderDate(order)}, {orderTime(order)}
+                </span>
+                <span className="font-semibold">₦{order.total_price.toLocaleString("en-gb")}</span>
+              </div>
+              {actions(order)}
+            </li>
+          ))}
+        </ul>
+
+        {/* Computers */}
+        {orders.length > 0 && (
+          <div className="overflow-x-auto max-lg:hidden">
+            <table className="border-separate border-spacing-y-2 text-sm w-full">
+              <thead className="bg-default-500 text-white">
                 <tr>
-                  <th className="text-start p-4">Order ID</th>
-                  <th className="text-start px-4">Time</th>
-                  <th className="text-start px-4">Date</th>
-                  <th className="text-start px-4">Total Price(₦)</th>
+                  <th className="text-start p-3">Order ID</th>
+                  <th className="text-start px-3">Time</th>
+                  <th className="text-start px-3">Date</th>
+                  <th className="text-start px-3">Total Price(₦)</th>
                   <th className="text-center">Status</th>
                   <th className="text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="border bg-slate-100 [&>*:nth-child(even)]:bg-slate-300">
-                {orders.map((order: orderProps) => {
-                  const { order_id, created_at, total_price, status, user_receipt_url } = order;
-                  return (
-                    <tr
-                      key={order_id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedOrder(order)}
-                    >
-                      <td className="td-class p-4 suspended-text">{order_id}</td>
-                      <td className="td-class p-4 suspended-text">
-                        {new Date(created_at).toLocaleTimeString("en-NG", {
-                          hour: "numeric",
-                          minute: "numeric",
-                          hour12: true,
-                        })}
-                      </td>
-                      <td className="td-class p-4 suspended-text">
-                        {new Date(created_at).getUTCDate()}{" "}
-                        {months[new Date(created_at).getMonth()]}{" "}
-                        {new Date(created_at).getFullYear()}
-                      </td>
-                      <td className="td-class p-4 suspended-text">
-                        {total_price.toLocaleString("en-gb")}
-                      </td>
-                      <td className="td-class p-4 text-center">
-                        <span
-                          className={`rounded-md px-4 py-3 text-xs font-semibold uppercase ${
-                            status.toLowerCase() === "confirmed"
-                              ? "bg-green-600/50 text-green-100"
-                              : status.toLowerCase() === "received"
-                              ? "bg-blue-600/50 text-blue-100"
-                              : "bg-orange-600/50 text-orange-100"
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </td>
-                      <td
-                        className="td-class p-4 text-center"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex flex-row items-center gap-2 justify-center">
-                          <ReceiptDownload receiptUrl={user_receipt_url} orderId={order_id} />
-                          <button
-                            onClick={() => openCancelModal(order_id)}
-                            disabled={status.toLowerCase() !== "ordered"}
-                            className="text-xs px-3 py-2 bg-red-600 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {orders.map((order) => (
+                  <tr
+                    key={order.order_id}
+                    className="cursor-pointer"
+                    onClick={() => setSelectedOrder(order)}
+                  >
+                    <td className="p-3">{order.order_id}</td>
+                    <td className="p-3 whitespace-nowrap">{orderTime(order)}</td>
+                    <td className="p-3">{orderDate(order)}</td>
+                    <td className="p-3">{order.total_price.toLocaleString("en-gb")}</td>
+                    <td className="p-3 text-center">{statusBadge(order)}</td>
+                    <td className="p-3">{actions(order)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Footer Section */}

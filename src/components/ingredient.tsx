@@ -32,7 +32,7 @@ function Ingredient({
         />
       </div>
       <div className="w-full max-sm:hidden">
-        <img src={image} alt={headerText} />
+        <img loading="lazy" src={image} alt={headerText} />
       </div>
     </div>
   );

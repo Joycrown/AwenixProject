@@ -1,16 +1,35 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { createContext, useState, useEffect } from "react";
+import { createContext, useState, useEffect, useCallback } from "react";
 import { useCookies } from "react-cookie";
+import { toast } from "react-toastify";
 import { userProps } from "./interface";
+import { parseJwt } from "./parser";
+import { setSessionHandlers, setSessionTokens } from "./session";
+
+const COOKIE_NAME = "awenix_profiler_user";
+
+const signedOutUser: userProps = {
+  accessToken: "",
+  name: "",
+  refreshToken: "",
+  isLogged: false,
+};
+
+// Keep the cookie for as long as the refresh token works, so closing the
+// browser or the installed app doesn't log the user out.
+const cookieOptions = (user: userProps) => {
+  const expiry = parseJwt(user.refreshToken)?.exp;
+  return {
+    path: "/",
+    sameSite: "lax" as const,
+    secure: window.location.protocol === "https:",
+    expires: expiry ? new Date(expiry * 1000) : undefined,
+  };
+};
 
 // Create a new context object
 export const AuthContext = createContext({
-  user: {
-    accessToken: "",
-    name: "",
-    refreshToken: "",
-    isLogged: false,
-  },
+  user: signedOutUser,
   setUser: (value: userProps) => {
     () => value;
   },
@@ -18,22 +37,37 @@ export const AuthContext = createContext({
 
 // Provider component to wrap your application
 export const AuthProvider = ({ children }: any) => {
-  const [cookies, setCookie] = useCookies(["awenix_profiler_user"]);
+  const [cookies, setCookie] = useCookies([COOKIE_NAME]);
 
   // Initialize context state from cookie or default value
-  const initialContext = cookies.awenix_profiler_user || {
-    accessToken: "",
-    name: "",
-    refreshToken: "",
-    isLogged: false,
-  };
+  const [user, setUserState] = useState<userProps>(() => {
+    const initialUser = cookies[COOKIE_NAME] || signedOutUser;
+    setSessionTokens(initialUser);
+    return initialUser;
+  });
 
-  const [user, setUser] = useState(initialContext);
+  const setUser = useCallback((value: userProps) => {
+    setSessionTokens(value);
+    setUserState(value);
+  }, []);
 
   // Update cookie whenever auth changes
   useEffect(() => {
-    setCookie("awenix_profiler_user", user, { path: "/" });
+    setCookie(COOKIE_NAME, user, cookieOptions(user));
   }, [user, setCookie]);
+
+  useEffect(() => {
+    setSessionHandlers({
+      // Requests pick up the new token by themselves. Only the cookie is updated,
+      // because changing `user` would reload pages and reset half-filled forms.
+      onRefreshed: (accessToken) =>
+        setCookie(COOKIE_NAME, { ...user, accessToken }, cookieOptions(user)),
+      onExpired: () => {
+        toast.error("Please login again...");
+        setUser(signedOutUser);
+      },
+    });
+  }, [user, setCookie, setUser]);
 
   return (
     <AuthContext.Provider value={{ user, setUser }}>

@@ -6,6 +6,8 @@ import { toast } from 'react-toastify';
 
 const ReceiptDownload = ({ receiptUrl,orderId }:any) => {
   const [isDownloading, setIsDownloading] = useState(false);
+  // The receipt is made just after checkout, so a brand new order may not have it yet
+  const isReady = /^https?:/.test(receiptUrl);
 
   const handleDownload = async () => {
     try {
@@ -44,8 +46,9 @@ const ReceiptDownload = ({ receiptUrl,orderId }:any) => {
     <div className="flex gap-2">
       <button
         onClick={handleDownload}
-        disabled={isDownloading}
-        className="inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+        disabled={isDownloading || !isReady}
+        title={isReady ? undefined : "Your receipt is being prepared. Refresh the page shortly."}
+        className="disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
       >
         {isDownloading ? (
           <FaSpinner className="w-4 h-4 mr-2 animate-spin" />

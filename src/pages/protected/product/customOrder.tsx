@@ -1,10 +1,11 @@
 // CustomOrder.tsx
-import axios from "axios";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { grains } from "../../../assets";
 import { useEffect, useState } from "react";
 import { productProps } from "../../../utils/interface";
+import { fetchProducts, fetchServices, isMilling } from "../../../utils/catalog";
+import { useCart } from "../../../utils/cartContext";
 import { useAuthContext } from "../../../utils/authContext";
 import LoadingScreen from "../../../components/loadingScreen";
 
@@ -43,6 +44,7 @@ interface CustomProductForm {
 
 function CustomOrder() {
   const { user } = useAuthContext();
+  const { getCart, setCart } = useCart();
   const [products, setProducts] = useState<ProductListItem[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [page, setPage] = useState(1);
@@ -55,24 +57,28 @@ function CustomOrder() {
     });
   const pageMax = 8;
   const navigate = useNavigate();
-  const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
 
   useEffect(() => {
+    // Start from the cart if it has items, otherwise from an unfinished draft
+    const cart = getCart();
+    const hasCart = cart.items.length > 0;
     setLoading(true);
 
     // Fetch all services
-    axios
-      .get<Service[]>(`${endpoint}/services/`, {
-        headers: {
-          Authorization: `Bearer ${user.accessToken}`,
-        },
-      })
-      .then((res) => {
+    fetchServices(user.accessToken)
+      .then((available) => {
         const savedServices = localStorage.getItem(SERVICES_STORAGE_KEY);
-        if (savedServices) {
+        if (hasCart) {
+          setServices(
+            available.map((service) => ({
+              ...service,
+              selected: cart.milling && isMilling(service),
+            }))
+          );
+        } else if (savedServices) {
           const parsedServices = JSON.parse(savedServices);
           setServices(
-            res.data.map((service) => ({
+            available.map((service) => ({
               ...service,
               selected: parsedServices.some(
                 (s: Service) => s.id === service.id && s.selected === true
@@ -80,25 +86,43 @@ function CustomOrder() {
             }))
           );
         } else {
-          setServices(res.data.map((service) => ({ ...service, selected: false })));
+          setServices(available.map((service) => ({ ...service, selected: false })));
         }
       })
       .catch(console.error);
 
     // Then fetch products
-    axios
-      .get<productProps[]>(`${endpoint}/products?search=`, {
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Authorization: `Bearer ${user.accessToken}`,
-        },
-      })
-      .then((res) => {
+    fetchProducts(user.accessToken)
+      .then((available) => {
         const savedProducts = localStorage.getItem(STORAGE_KEY);
-        if (savedProducts) {
+        if (hasCart) {
+          setProducts([
+            ...available.map((data) => {
+              const inCart = cart.items.find(
+                (item) => !item.isCustom && item.name === data.name
+              );
+              return {
+                ...data,
+                quantity: inCart?.quantity ?? 0,
+                displayValue: inCart ? String(inCart.quantity) : "",
+                hidden: !inCart,
+              };
+            }),
+            ...cart.items
+              .filter((item) => item.isCustom)
+              .map(({ name, quantity, size }, index) => ({
+                id: Date.now() + index,
+                name,
+                quantity,
+                size,
+                hidden: false,
+                isCustom: true,
+              })),
+          ]);
+        } else if (savedProducts) {
           const parsedProducts = JSON.parse(savedProducts);
           setProducts(() => [
-            ...res.data.map((data: productProps) => {
+            ...available.map((data: productProps) => {
               const savedProduct = parsedProducts.find((p: ProductListItem) =>
                 "id" in p && p.id === data.id
               );
@@ -114,7 +138,7 @@ function CustomOrder() {
           ]);
         } else {
           setProducts(() =>
-            res.data.map((data: productProps) => ({
+            available.map((data: productProps) => ({
               ...data,
               quantity: 0,
               displayValue: "",
@@ -128,7 +152,7 @@ function CustomOrder() {
         setLoading(false);
         console.error(err);
       });
-  }, [user, endpoint]);
+  }, [user, getCart]);
 
   useEffect(() => {
     if (products.length > 0) {
@@ -260,24 +284,25 @@ const removeProduct = (id: number) => {
   };
 
   // proceedToCart accepts an optional updatedServices array.
+  // This screen shows everything in the cart, so its selection becomes the cart.
   const proceedToCart = (updatedServices?: Service[]) => {
-    const list = products.filter(
-      ({ hidden, quantity }) => hidden === false && quantity >= 1
-    );
-    const selectedServices = (updatedServices || services).filter(
-      (s) => s.selected
+    const items = products
+      .filter(({ hidden }) => !hidden)
+      .map((product) => ({
+        name: product.name,
+        quantity: product.quantity,
+        size: product.size,
+        isCustom: "isCustom" in product,
+        price: "price" in product ? product.price : undefined,
+      }));
+    const milling = (updatedServices || services).some(
+      (service) => service.selected && isMilling(service)
     );
 
-    // Attach the selected services to each product.
-    const productsWithServices = list.map((product) => ({
-      ...product,
-      services: selectedServices,
-    }));
-
-    const queryString = `?product=${encodeURIComponent(
-      JSON.stringify(productsWithServices)
-    )}`;
-    navigate(`/account/cart${queryString}`);
+    setCart({ items, milling });
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SERVICES_STORAGE_KEY);
+    navigate("/account/cart");
   };
 
   const headToCart = () => {
@@ -285,10 +310,17 @@ const removeProduct = (id: number) => {
       s.name.toLowerCase().includes("milling")
     );
     const isMilling = millingService?.selected ?? false;
-    const hasProducts = products.some((p) => !p.hidden);
+    const selected = products.filter((p) => !p.hidden);
 
-    if (!hasProducts) {
+    if (selected.length === 0) {
       toast.error("Please select at least one product");
+      return;
+    }
+
+    const withoutQuantity = selected.filter((p) => !(p.quantity > 0));
+    if (withoutQuantity.length > 0) {
+      const names = withoutQuantity.map((p) => p.name).join(", ");
+      toast.error(`Enter a quantity for: ${names}`);
       return;
     }
 
@@ -313,7 +345,7 @@ const removeProduct = (id: number) => {
 
       <div className="flex gap-8 max-md:flex-col">
         <div className="bg-default-300 bg-opacity-10 py-16">
-          <img src={grains} alt="custom order" />
+          <img loading="lazy" src={grains} alt="custom order" />
         </div>
 
         <div className="flex flex-col gap-4">
@@ -541,11 +573,6 @@ const removeProduct = (id: number) => {
                     s.name.toLowerCase().includes("milling")
                       ? { ...s, selected: true }
                       : s
-                  );
-                  // Persist updated services immediately.
-                  localStorage.setItem(
-                    SERVICES_STORAGE_KEY,
-                    JSON.stringify(updatedServices)
                   );
                   setServices(updatedServices);
                   setShowMillingDialog(false);

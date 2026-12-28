@@ -112,7 +112,7 @@ function ContactPage() {
         </div>
 
         <div className="w-full md:w-9/12">
-          <img src={map} alt="Find us at" />
+          <img loading="lazy" src={map} alt="Find us at" />
         </div>
       </div>
 

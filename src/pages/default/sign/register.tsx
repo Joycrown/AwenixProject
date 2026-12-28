@@ -13,6 +13,7 @@ function Register() {
     email: "",
     password: "",
     phone: "",
+    marketingEmails: false,
   });
   const [loading, setLoading] = useState(false);
 
@@ -21,7 +22,7 @@ function Register() {
   const handleSubmit = (e: any) => {
     e.preventDefault();
 
-    const { name, password, email, phone } = details;
+    const { name, password, email, phone, marketingEmails } = details;
 
     if (name === "" || email === "" || phone === "") {
       toast.error("All input fields must be filled");
@@ -41,6 +42,7 @@ function Register() {
       password,
       email,
       phone_no: phone,
+      marketing_emails: marketingEmails,
     };
 
     axios
@@ -122,6 +124,18 @@ function Register() {
         placeholder="Password"
         customClass={false}
       />
+
+      <label className="flex items-start gap-3 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={details.marketingEmails}
+          onChange={(e) =>
+            setDetails((prev) => ({ ...prev, marketingEmails: e.target.checked }))
+          }
+        />
+        Email me price changes, offers and reorder reminders (optional)
+      </label>
 
       <button
         type="submit"

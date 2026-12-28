@@ -1,230 +1,143 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // Cart.tsx
-import { useEffect, useState } from "react";
-import { productProps } from "../../../utils/interface";
-import { Link, useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { useEffect, useState } from "react";
+import { MdDeleteOutline } from "react-icons/md";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { useAuthContext } from "../../../utils/authContext";
 import LoadingScreen from "../../../components/loadingScreen";
+import { useAuthContext } from "../../../utils/authContext";
+import { useCart } from "../../../utils/cartContext";
+import {
+  fetchProducts,
+  fetchServices,
+  isMilling,
+  isSameItem,
+  weightInKg,
+} from "../../../utils/catalog";
+import { CartItem, productProps, ServiceOut } from "../../../utils/interface";
+import { useOnline } from "../../../utils/useOnline";
 
-interface CustomProduct {
-  id: number;
-  name: string;
+const naira = (amount: number) =>
+  `₦ ${amount.toLocaleString("en-gb", { maximumFractionDigits: 2 })}`;
+
+interface QuantityInputProps {
+  label: string;
   quantity: number;
-  size: string;
-  hidden: boolean;
-  isCustom: boolean;
+  onChange: (quantity: number) => void;
 }
 
-interface Service {
-  id: number;
-  name: string;
-  price: number;
-  selected: boolean;
+// Keeps what is being typed, and only saves quantities above zero
+function QuantityInput({ label, quantity, onChange }: QuantityInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <input
+      aria-label={label}
+      className="border border-default-700 px-3 py-2 rounded w-20"
+      type="number"
+      inputMode="decimal"
+      min="0"
+      step="any"
+      value={draft ?? quantity}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const parsed = parseFloat(e.target.value);
+        if (parsed > 0) onChange(parsed);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
 }
-
-type CartItem = productProps | CustomProduct;
-
-// Intersection type to allow a CartItem to optionally have services.
-type ProductWithServices = CartItem & {
-  services?: Service[];
-};
 
 function Cart() {
   const { user } = useAuthContext();
-  const [cartItems, setCartItems] = useState<ProductWithServices[]>([]);
-  const [loading, setLoading] = useState(false);
-  const location = useLocation();
+  const { cart, setCart, clearCart } = useCart();
+  const online = useOnline();
   const navigate = useNavigate();
-  const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
+  const [loading, setLoading] = useState(false);
+  const [products, setProducts] = useState<productProps[] | null>(null);
+  const [services, setServices] = useState<ServiceOut[] | null>(null);
 
+  // Load today's prices, since the cart may have been saved days ago
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const productParam = params.get("product");
-    
-    if (productParam) {
-      console.log(productParam)
-      const products = JSON.parse(decodeURIComponent(productParam));
-      console.log(products)
-      
-      // Find milling service item if it exists
-      const millingItem = products.find((item: any) => 
-        item.name.toLowerCase().includes("milling")
-      );
-      
-      // Filter out the milling service from regular products
-      const regularProducts = products.filter((item: any) => 
-        !item.name.toLowerCase().includes("milling")
-      );
-      
-      // If milling service exists, add it as a service to the first product
-      if (millingItem && regularProducts.length > 0) {
-        // Store milling price in localStorage
-        localStorage.setItem("millingPrice", millingItem.price.toString());
-        
-        // Add milling service to the first product
-        regularProducts[0] = {
-          ...regularProducts[0],
-          services: [{
-            id: 1,
-            name: millingItem.name,
-            price: millingItem.price,
-            selected: true
-          }]
-        };
-      }
-      
-      setCartItems(regularProducts);
-    } else {
-      navigate("/account/home");
-    }
-  }, [location, navigate]);
+    if (!user.accessToken) return;
+    fetchProducts(user.accessToken).then(setProducts).catch(console.error);
+    fetchServices(user.accessToken).then(setServices).catch(console.error);
+  }, [user]);
 
-  // Allow user to update quantity freely (without forcing a minimum of 1)
-  const changeQuantity = (currentValue: string, id: number) => {
-    if (currentValue === "") return;
-    const parsedValue = parseFloat(currentValue);
-    if (isNaN(parsedValue)) return;
-    setCartItems((prev) =>
-      prev.map((item, key) =>
-        key === id ? { ...item, quantity: parsedValue } : item
-      )
-    );
-  };
+  const lines = cart.items.map((item) => {
+    const product = item.isCustom
+      ? undefined
+      : products?.find(({ name }) => name === item.name);
+    return {
+      item,
+      price: product?.price ?? item.price,
+      size: product?.size ?? item.size,
+      unavailable: !item.isCustom && products !== null && !product,
+    };
+  });
 
-  const updateCart = () => {
-    navigate(`/account/products/custom-order`, { replace: true });
-  };
-
-  // Sum product subtotals (only for products with a price)
-  const calculateSubtotal = () => {
-    return cartItems.reduce((acc, item) => {
-      if ("price" in item) {
-        return acc + item.price * item.quantity;
-      }
-      return acc;
-    }, 0);
-  };
-
-  // Calculate the total quantity in KG.
-  // If an item has size "bag", it contributes 25 KG per unit.
-  const calculateTotalQuantityInKg = () => {
-    return cartItems.reduce((acc, item) => {
-      // For items with size "bag", count as 25kg per unit
-      if ("size" in item && item.size?.toLowerCase() === "bag") {
-        return acc + item.quantity * 25;
-      }
-      // For custom items without size, count as 1kg per unit
-      if ("isCustom" in item && (!item.size || item.size.toLowerCase() !== "bag")) {
-        return acc + item.quantity;
-      }
-      // For regular items, count as 1kg per unit
-      return acc + item.quantity;
-    }, 0);
-  };
-
-  // Retrieve the milling service from the products' services, if available.
-  const getMillingService = (): Service | null => {
-    for (const item of cartItems) {
-      if (item.services) {
-        const ms = item.services.find(
-          (s) => s.name.toLowerCase().includes("milling") && s.selected
-        );
-        if (ms) {
-          // Save the milling price to localStorage (convert to string)
-          localStorage.setItem("millingPrice", ms.price.toString());
-          return ms;
-        }
-      }
-    }
-    return null;
-  };
-
-  // Calculate milling cost based on total quantity in KG.
-  const calculateMillingCost = () => {
-    const millingService = getMillingService();
-    if (!millingService) return 0;
-    const totalKg = calculateTotalQuantityInKg();
-    return millingService.price * totalKg;
-  };
-
-  const calculateTotal = () => {
-    return calculateSubtotal() + calculateMillingCost();
-  };
-
-  const totalMilling = calculateMillingCost();
-
-  // Render each product row (without rendering service info inline)
-  const renderCartItem = (item: ProductWithServices, id: number) => (
-    <ul
-      key={id}
-      className="flex whitespace-nowrap items-center justify-between py-4 px-6 text-sm shadow rounded"
-    >
-      <li className="capitalize flex-1">{item.name}</li>
-      <li className="flex-1">
-        {"price" in item ? `₦ ${item.price.toLocaleString("en-gb")}` : "Custom Item"}
-      </li>
-      <li className="flex-1">
-        <input
-          className="border border-default-700 px-3 py-2 rounded max-w-20"
-          value={item.quantity}
-          onChange={(e) => changeQuantity(e.target.value, id)}
-          type="number"
-          step="any"
-        />
-      </li>
-      <li className="flex-1 max-w-24">
-        {"price" in item
-          ? `₦ ${(item.price * item.quantity).toLocaleString("en-gb")}`
-          : "N/A"}
-      </li>
-    </ul>
+  const millingPrice = services?.find(isMilling)?.price;
+  const subtotal = lines.reduce(
+    (sum, { item, price }) => sum + (price ?? 0) * item.quantity,
+    0
   );
+  const totalKg = lines.reduce(
+    (sum, { item, size }) => sum + weightInKg(item.quantity, size),
+    0
+  );
+  const millingCost = cart.milling ? (millingPrice ?? 0) * totalKg : 0;
+  const hasUnavailable = lines.some(({ unavailable }) => unavailable);
 
-  // Handler for checkout (unchanged)
-  const checkout = () => {
-    setLoading(true);
-    const postData = cartItems.map((cart) => {
-      if ("isCustom" in cart) {
-        return {
-          product_name: cart.name,
-          quantity: cart.quantity,
-          is_custom: true,
-          size: cart.size,
-        };
-      }
-      return {
-        product_name: cart.name,
-        quantity: cart.quantity,
-      };
+  const changeQuantity = (target: CartItem, quantity: number) =>
+    setCart({
+      ...cart,
+      items: cart.items.map((item) =>
+        isSameItem(item, target) ? { ...item, quantity } : item
+      ),
     });
 
-    axios
-      .post(
-        `${endpoint}/create_orders`,
-        { items: [...postData], miscellaneous: totalMilling },
+  const removeItem = (target: CartItem) =>
+    setCart({
+      ...cart,
+      items: cart.items.filter((item) => !isSameItem(item, target)),
+    });
+
+  const checkout = async () => {
+    if (hasUnavailable) {
+      toast.error("Please remove the items that are no longer available");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await axios.post(
+        `${import.meta.env.VITE_AWENIX_BACKEND_URL}/create_orders`,
         {
-          data: { items: [...postData], miscellaneous: totalMilling },
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${user.accessToken}`,
-          },
-        }
-      )
-      .then((res) => {
-        setLoading(false);
-        localStorage.removeItem("custom_order_products");
-        localStorage.removeItem("custom_order_services");
-        navigate(
-          `/account/payment/payment-verification?orderId=${res.data.order_id}`
-        );
-      })
-      .catch((err) => {
-        setLoading(false);
-        console.error(err);
-        toast.error("Failed to process order");
-      });
+          items: cart.items.map(({ name, quantity, isCustom, size }) =>
+            isCustom
+              ? { product_name: name, quantity, is_custom: true, size }
+              : { product_name: name, quantity }
+          ),
+          // The backend works out the milling cost. The amount is only
+          // here for backends that don't support `milling` yet.
+          milling: cart.milling,
+          miscellaneous: millingCost,
+        },
+        { headers: { Authorization: `Bearer ${user.accessToken}` } }
+      );
+      clearCart();
+      navigate(
+        `/account/payment/payment-verification?orderId=${res.data.order_id}`
+      );
+    } catch (error) {
+      console.error(error);
+      const detail = axios.isAxiosError(error) && error.response?.data?.detail;
+      toast.error(
+        typeof detail === "string" ? detail : "Failed to process order"
+      );
+      setLoading(false);
+    }
   };
 
   return (
@@ -237,89 +150,118 @@ function Cart() {
         / Cart
       </h4>
 
-      <div className="space-y-4">
-        {/* Table Header */}
-        <ul className="flex whitespace-nowrap items-center justify-between py-4 px-6 text-sm shadow rounded">
-          <li className="capitalize flex-1">Product</li>
-          <li className="flex-1">Price</li>
-          <li className="flex-1">Quantity</li>
-          <li className="flex-1 max-w-24">Subtotal</li>
-        </ul>
-
-        <div className="space-y-3">
-          {/* Render product rows */}
-          {cartItems.map((item, id) => renderCartItem(item, id))}
-
-          {/* Render Milling Service row once, if available */}
-          {getMillingService() && (
-            <ul className="flex whitespace-nowrap items-center justify-between py-4 px-6 text-sm shadow rounded">
-              <li className="capitalize flex-1">
-                {getMillingService()?.name || "Milling Service"}
-              </li>
-              <li className="flex-1">
-                {`₦ ${getMillingService()!.price.toLocaleString("en-gb")}/kg`}
-              </li>
-              <li className="flex-1">
-                {`${calculateTotalQuantityInKg().toFixed(2)} KG`}
-              </li>
-              <li className="flex-1 max-w-24">
-                {`₦ ${calculateMillingCost().toLocaleString("en-gb", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}`}
-              </li>
-            </ul>
-          )}
-        </div>
-
-        <div className="flex justify-between">
+      {lines.length === 0 ? (
+        <div className="text-center space-y-6 py-12">
+          <p className="text-base">Your cart is empty</p>
           <Link
-            className="border border-default-100 py-4 px-8 rounded"
-            to="/account/home#products"
+            to="/account/products?q="
+            className="inline-block bg-default-500 text-white py-3 px-6 rounded"
           >
-            Return to shop
+            Browse products
           </Link>
-          <div
-            onClick={updateCart}
-            className="border border-default-100 py-4 px-8 rounded cursor-pointer"
-          >
-            Update cart
-          </div>
         </div>
+      ) : (
+        <div className="space-y-4">
+          <ul className="space-y-3">
+            {lines.map(({ item, price, size, unavailable }) => (
+              <li
+                key={`${item.isCustom}-${item.name}`}
+                className="flex items-center gap-3 sm:gap-6 p-4 sm:px-6 shadow rounded"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="capitalize font-medium break-words">{item.name}</p>
+                  {unavailable ? (
+                    <p className="text-default-400">No longer available</p>
+                  ) : (
+                    <p>
+                      {price === undefined
+                        ? "Custom item"
+                        : `${naira(price)}/${size}`}
+                    </p>
+                  )}
+                </div>
+                <QuantityInput
+                  label={`Quantity of ${item.name}`}
+                  quantity={item.quantity}
+                  onChange={(quantity) => changeQuantity(item, quantity)}
+                />
+                <p className="w-24 text-right">
+                  {price === undefined ? "N/A" : naira(price * item.quantity)}
+                </p>
+                <button
+                  onClick={() => removeItem(item)}
+                  aria-label={`Remove ${item.name}`}
+                  className="text-default-400"
+                >
+                  <MdDeleteOutline size="1.4rem" />
+                </button>
+              </li>
+            ))}
+          </ul>
 
-        {/* Total Breakdown */}
-        <div className="ml-auto border-2 border-default-100 rounded px-4 py-6 max-w-sm space-y-2">
-          <h5 className="font-medium">Cart Total</h5>
-          <div className="flex justify-between border-b border-default-100 py-3">
-            <span>Subtotal:</span>
-            <span>₦ {calculateSubtotal().toLocaleString("en-gb")}</span>
-          </div>
-          <div className="flex justify-between border-b border-default-100 py-3">
-            <span>Quantity (in KG):</span>
-            <span>{calculateTotalQuantityInKg().toFixed(2)} KG</span>
-          </div>
-          <div className="flex justify-between border-b border-default-100 py-3">
-            <span>Milling Cost:</span>
+          <label className="flex items-center gap-3 p-4 sm:px-6 shadow rounded cursor-pointer">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={cart.milling}
+              onChange={(e) => setCart({ ...cart, milling: e.target.checked })}
+            />
             <span>
-              ₦{" "}
-              {calculateMillingCost().toLocaleString("en-gb", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+              Add milling service
+              {millingPrice !== undefined && ` (${naira(millingPrice)}/kg)`}
             </span>
+          </label>
+
+          <div className="flex justify-between gap-3">
+            <Link
+              className="border border-default-100 py-4 px-4 sm:px-8 rounded"
+              to="/account/home#products"
+            >
+              Return to shop
+            </Link>
+            <Link
+              to="/account/products/custom-order"
+              className="border border-default-100 py-4 px-4 sm:px-8 rounded"
+            >
+              Edit order
+            </Link>
           </div>
-          <div className="flex justify-between py-3 font-medium">
-            <span>Total:</span>
-            <span>₦ {calculateTotal().toLocaleString("en-gb")}</span>
-          </div>
-          <div
-            onClick={checkout}
-            className="bg-default-500 text-white py-3 px-4 cursor-pointer rounded text-center mt-4"
-          >
-            Proceed to checkout
+
+          {/* Total Breakdown */}
+          <div className="ml-auto border-2 border-default-100 rounded px-4 py-6 max-w-sm space-y-2">
+            <h5 className="font-medium">Cart Total</h5>
+            <div className="flex justify-between border-b border-default-100 py-3">
+              <span>Subtotal:</span>
+              <span>{naira(subtotal)}</span>
+            </div>
+            <div className="flex justify-between border-b border-default-100 py-3">
+              <span>Quantity (in KG):</span>
+              <span>{totalKg.toFixed(2)} KG</span>
+            </div>
+            {cart.milling && (
+              <div className="flex justify-between border-b border-default-100 py-3">
+                <span>Milling Cost:</span>
+                <span>
+                  {millingPrice === undefined
+                    ? "Added at checkout"
+                    : naira(millingCost)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between py-3 font-medium">
+              <span>Total:</span>
+              <span>{naira(subtotal + millingCost)}</span>
+            </div>
+            <button
+              onClick={checkout}
+              disabled={loading || !online}
+              className="w-full bg-default-500 text-white py-3 px-4 rounded text-center mt-4 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {online ? "Proceed to checkout" : "Connect to the internet to check out"}
+            </button>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
