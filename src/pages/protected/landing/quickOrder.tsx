@@ -71,7 +71,7 @@ function QuickOrderSection() {
   const speakLabel = () => {
     if (recording) return `Stop (${secondsLeft}s)`;
     if (starting) return "Waiting for microphone...";
-    return transcribing ? "Listening..." : "Speak";
+    return transcribing ? "Listening..." : "Talk to us";
   };
 
   const startRecording = () => {

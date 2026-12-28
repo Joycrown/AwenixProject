@@ -48,7 +48,14 @@ function Login() {
         },
       })
       .then((res) => {
-        const { access_token, refresh_token, current_user } = res.data;
+        const { access_token, refresh_token, current_user, user_type } = res.data;
+
+        // The server accepts staff here too, but they can't place orders
+        if (user_type === "admin") {
+          toast.error("This is a staff account. Please log in with a customer account to order.");
+          setLoading(false);
+          return;
+        }
 
         setUser({
           accessToken: access_token,
