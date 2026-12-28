@@ -48,13 +48,10 @@ export const AuthProvider = ({ children }: any) => {
 
   const setUser = useCallback((value: userProps) => {
     setSessionTokens(value);
+    // Saved before the page changes, so reloading right after login keeps it
+    setCookie(COOKIE_NAME, value, cookieOptions(value));
     setUserState(value);
-  }, []);
-
-  // Update cookie whenever auth changes
-  useEffect(() => {
-    setCookie(COOKIE_NAME, user, cookieOptions(user));
-  }, [user, setCookie]);
+  }, [setCookie]);
 
   useEffect(() => {
     setSessionHandlers({

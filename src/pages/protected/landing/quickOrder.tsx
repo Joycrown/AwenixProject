@@ -11,6 +11,8 @@ import { canRecord, useRecorder } from "../../../utils/useRecorder";
 const endpoint = import.meta.env.VITE_AWENIX_BACKEND_URL;
 const MAX_LENGTH = 500;
 
+const naira = (amount: number) => `₦${amount.toLocaleString("en-gb")}`;
+
 const errorMessage = (error: unknown) => {
   const detail = axios.isAxiosError(error) && error.response?.data?.detail;
   return typeof detail === "string"
@@ -24,16 +26,16 @@ interface OrderDraft {
   unclear: string[];
 }
 
-/** Turns a typed or spoken message into a cart. The customer still reviews it and checks out. */
+/** Turns a typed or spoken message into an order preview. Nothing reaches the cart until the customer agrees. */
 function QuickOrderSection() {
   const { user } = useAuthContext();
-  const { getCart, setCart } = useCart();
+  const { cart, getCart, setCart } = useCart();
   const online = useOnline();
   const navigate = useNavigate();
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
-  const [added, setAdded] = useState<string[]>([]);
+  const [draft, setDraft] = useState<OrderDraft | null>(null);
   const [transcribing, setTranscribing] = useState(false);
 
   // Spoken words go into the box first, so the customer can correct them
@@ -51,7 +53,7 @@ function QuickOrderSection() {
         setMessage((typed) =>
           [typed.trim(), data.text].filter(Boolean).join(", ").slice(0, MAX_LENGTH)
         );
-        setNotes(["Check the words above, then press Fill my cart."]);
+        setNotes(["Check the words above, then press Preview order."]);
       } else {
         setNotes(["We didn't hear anything. Please try again."]);
       }
@@ -74,9 +76,28 @@ function QuickOrderSection() {
 
   const startRecording = () => {
     setNotes([]);
-    setAdded([]);
+    setDraft(null);
     start();
   };
+
+  const addToCart = () => {
+    if (!draft) return;
+    const cart = getCart();
+    const items = draft.items.map(({ product_name, ...item }) => ({
+      ...item,
+      name: product_name,
+      isCustom: false,
+    }));
+    setCart({
+      items: mergeItems(cart.items, items),
+      milling: cart.milling || draft.milling,
+    });
+    navigate("/account/cart");
+  };
+
+  const quantityInCart = (name: string) =>
+    cart.items.find((item) => !item.isCustom && item.name.toLowerCase() === name.toLowerCase())
+      ?.quantity;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -84,7 +105,7 @@ function QuickOrderSection() {
 
     setLoading(true);
     setNotes([]);
-    setAdded([]);
+    setDraft(null);
     try {
       const { data } = await axios.post<OrderDraft>(
         `${endpoint}/orders/draft`,
@@ -92,25 +113,7 @@ function QuickOrderSection() {
         { headers: { Authorization: `Bearer ${user.accessToken}` } }
       );
 
-      if (data.items.length > 0) {
-        const cart = getCart();
-        const items = data.items.map(({ product_name, ...item }) => ({
-          ...item,
-          name: product_name,
-          isCustom: false,
-        }));
-        setCart({
-          items: mergeItems(cart.items, items),
-          milling: cart.milling || data.milling,
-        });
-        if (data.unclear.length === 0) {
-          navigate("/account/cart");
-          return;
-        }
-        // Clear the box, so sending the missing part doesn't repeat the rest
-        setMessage("");
-        setAdded(items.map(({ name, quantity, size }) => `${quantity} ${size} ${name}`));
-      }
+      if (data.items.length > 0) setDraft(data);
       setNotes(
         data.items.length + data.unclear.length > 0
           ? data.unclear
@@ -137,25 +140,61 @@ function QuickOrderSection() {
         rows={2}
         maxLength={MAX_LENGTH}
         value={message}
-        onChange={(e) => setMessage(e.target.value)}
+        readOnly={loading}
+        onChange={(e) => {
+          setMessage(e.target.value);
+          setDraft(null); // The preview no longer matches the words
+        }}
         placeholder="e.g. 5 bags of maize, 20kg soya, and mill it"
       />
 
       <div role="status" className="space-y-1 empty:hidden">
-        {added.length > 0 && (
-          <p>
-            Added to your cart: <span className="capitalize">{added.join(", ")}</span>.{" "}
-            <Link to="/account/cart" className="text-default-500 underline">
-              View cart
-            </Link>
-          </p>
-        )}
         {notes.map((note, index) => (
           <p key={index} className="text-default-400">
             {note}
           </p>
         ))}
       </div>
+
+      {draft && (
+        <div className="bg-default-800 border rounded p-4 space-y-3">
+          <h4 className="font-medium">Is this your order?</h4>
+          <ul className="space-y-2">
+            {draft.items.map(({ product_name, quantity, size, price }) => {
+              const inCart = quantityInCart(product_name);
+              return (
+                <li key={product_name} className="flex justify-between gap-4">
+                  <div>
+                    <p>
+                      {quantity} {size} <span className="capitalize">{product_name}</span>
+                    </p>
+                    <p className="text-xs">
+                      {naira(price)}/{size}
+                      {inCart !== undefined && `. Replaces the ${inCart} ${size} in your cart`}
+                    </p>
+                  </div>
+                  <span className="whitespace-nowrap">{naira(price * quantity)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex justify-between border-t pt-3 font-medium">
+            <span>Products total</span>
+            <span>
+              {naira(draft.items.reduce((sum, { price, quantity }) => sum + price * quantity, 0))}
+            </span>
+          </div>
+          {draft.milling && <p>With milling. The cost is added in your cart.</p>}
+          <p className="text-xs">Not right? Change your message above and preview it again.</p>
+          <button
+            type="button"
+            onClick={addToCart}
+            className="w-full bg-default-500 text-white py-3 px-6 rounded"
+          >
+            Add to cart
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link to="/account/products/custom-order" className="underline underline-offset-4">
@@ -176,13 +215,15 @@ function QuickOrderSection() {
             {speakLabel()}
           </button>
         )}
-        <button
-          type="submit"
-          disabled={loading || recording || transcribing || !online || !message.trim()}
-          className="bg-default-500 text-white py-3 px-6 rounded disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {loading ? "Reading your order..." : "Fill my cart"}
-        </button>
+        {!draft && (
+          <button
+            type="submit"
+            disabled={loading || recording || transcribing || !online || !message.trim()}
+            className="bg-default-500 text-white py-3 px-6 rounded disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {loading ? "Reading your order..." : "Preview order"}
+          </button>
+        )}
       </div>
     </form>
   );
