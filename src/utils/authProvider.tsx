@@ -4,7 +4,7 @@ import { useCookies } from "react-cookie";
 import { toast } from "react-toastify";
 import { userProps } from "./interface";
 import { parseJwt } from "./parser";
-import { setSessionHandlers, setSessionTokens } from "./session";
+import { setSessionHandlers, setSessionTokens, watchSessionEnd } from "./session";
 
 const COOKIE_NAME = "awenix_profiler_user";
 
@@ -65,6 +65,11 @@ export const AuthProvider = ({ children }: any) => {
       },
     });
   }, [user, setCookie, setUser]);
+
+  useEffect(() => {
+    const expiry = parseJwt(user.refreshToken)?.exp;
+    if (expiry) return watchSessionEnd(expiry * 1000);
+  }, [user.refreshToken]);
 
   return (
     <AuthContext.Provider value={{ user, setUser }}>

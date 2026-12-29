@@ -65,6 +65,30 @@ const refreshAccessToken = () => {
   return refreshing;
 };
 
+/**
+ * Ends the session on time even if the page is left open and idle. The server has the
+ * final say, so a device with the wrong clock isn't logged out. Returns a clean-up function.
+ */
+export const watchSessionEnd = (endsAt: number) => {
+  let checking = false;
+  const check = async () => {
+    if (checking || Date.now() < endsAt) return;
+    checking = true;
+    const stillValid = await refreshAccessToken();
+    checking = false;
+    if (stillValid) stop(); // This device's clock is ahead. Requests will notice the real end.
+  };
+  const stop = () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", check);
+  };
+  // Phones pause timers in the background, so also check when the page is shown again
+  const timer = setInterval(check, 30_000);
+  document.addEventListener("visibilitychange", check);
+  check();
+  return stop;
+};
+
 axios.interceptors.request.use((config) => {
   if (tokens.accessToken && isSignedRequest(config)) {
     config.headers.set("Authorization", `Bearer ${tokens.accessToken}`);
